@@ -323,6 +323,38 @@ fn notebook_guid_bytes(object: &OneStoreObject) -> Option<Vec<u8>> {
     }
 }
 
+/// A key used to match a page across revisions. Mirrors the Python tuple of the
+/// object id plus an optional notebook GUID.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum PageIdentityKey {
+    Oid(ExtendedGuid),
+    Notebook(Vec<u8>),
+}
+
+fn page_identity_keys_from_objects(oid: &ExtendedGuid, objects: &ObjMap) -> Vec<PageIdentityKey> {
+    let mut keys = vec![PageIdentityKey::Oid(oid.clone())];
+    if let Some(record) = objects.get(oid) {
+        if let Some(guid) = notebook_guid_bytes(record) {
+            keys.push(PageIdentityKey::Notebook(guid));
+        }
+    }
+    keys
+}
+
+/// Signature used to dedup consecutive identical page revisions. Mirrors
+/// `_page_text_signature`: the joined, stripped, non-empty rich-text runs.
+fn page_text_signature(page: &Page) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for rich_text in page.get_child_nodes::<RichText>() {
+        let text = rich_text.text();
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            parts.push(trimmed.to_string());
+        }
+    }
+    parts.join("\n")
+}
+
 // ---------------------------------------------------------------------------
 // Builder
 // ---------------------------------------------------------------------------
@@ -537,12 +569,7 @@ impl<'a> Builder<'a> {
 
     fn build(&self) -> LoadedOneNoteDocument {
         let logical_root = self.build_logical_root();
-        let pages = self.build_current_page_entries();
-        // Full multi-revision history reconstruction arrives in a later stage;
-        // the `include_page_history` flag is retained for that work. For now
-        // every page exposes a current-only history.
-        let _ = self.include_page_history;
-        let page_histories: Vec<Vec<Page>> = pages.iter().map(|_| Vec::new()).collect();
+        let (pages, page_histories) = self.build_current_page_entries();
         let display_name = self.compute_display_name(&pages);
         LoadedOneNoteDocument {
             display_name,
@@ -623,7 +650,7 @@ impl<'a> Builder<'a> {
         })
     }
 
-    fn build_current_page_entries(&self) -> Vec<Page> {
+    fn build_current_page_entries(&self) -> (Vec<Page>, Vec<Vec<Page>>) {
         let section_orders = self.section_page_orders();
         let candidate_spaces: Vec<usize> = if !self.content_space_indices.is_empty() {
             self.content_space_indices.clone()
@@ -643,7 +670,15 @@ impl<'a> Builder<'a> {
             if page_infos.is_empty() {
                 continue;
             }
-            for (page_order, (_oid, logical_page, page)) in page_infos.iter().enumerate() {
+            let page_pairs: Vec<(ExtendedGuid, Page)> = page_infos
+                .iter()
+                .map(|(oid, _logical, page)| (oid.clone(), page.clone()))
+                .collect();
+            let histories =
+                self.build_page_histories(space_index, revision_index, &page_pairs, objects);
+            for (page_order, ((_oid, logical_page, page), history)) in
+                page_infos.iter().zip(histories).enumerate()
+            {
                 let notebook_guid = self.page_notebook_guid(logical_page, objects);
                 let topology = self.page_topology_timestamp(logical_page, objects);
                 let section_order = notebook_guid
@@ -651,6 +686,7 @@ impl<'a> Builder<'a> {
                     .and_then(|guid| section_orders.get(guid).copied());
                 entries.push(PageEntry {
                     page: page.clone(),
+                    history,
                     topology,
                     section_order,
                     space_order,
@@ -669,7 +705,169 @@ impl<'a> Builder<'a> {
                 entry.page_order,
             )
         });
-        entries.into_iter().map(|entry| entry.page).collect()
+        let mut pages = Vec::with_capacity(entries.len());
+        let mut page_histories = Vec::with_capacity(entries.len());
+        for entry in entries {
+            pages.push(entry.page);
+            page_histories.push(entry.history);
+        }
+        (pages, page_histories)
+    }
+
+    /// Reconstruct, for every current page, the ordered list of its prior
+    /// published revisions followed by the current page. Mirrors
+    /// `_build_page_histories`. When history loading is disabled (or no prior
+    /// revisions exist), each page maps to a single-element current-only list.
+    fn build_page_histories(
+        &self,
+        space_index: usize,
+        revision_index: Option<usize>,
+        current_page_pairs: &[(ExtendedGuid, Page)],
+        current_objects: &ObjMap,
+    ) -> Vec<Vec<Page>> {
+        let current_only = || {
+            current_page_pairs
+                .iter()
+                .map(|(_, page)| vec![page.clone()])
+                .collect::<Vec<_>>()
+        };
+
+        if !self.include_page_history || current_page_pairs.is_empty() {
+            return current_only();
+        }
+        if self.parsed.object_spaces[space_index].revisions.is_empty() || revision_index.is_none() {
+            return current_only();
+        }
+
+        let mut histories_by_identity: Vec<Vec<(Option<i64>, usize, Page)>> =
+            (0..current_page_pairs.len()).map(|_| Vec::new()).collect();
+        let mut current_pages_by_key: HashMap<PageIdentityKey, usize> = HashMap::new();
+        for (page_idx, (oid, _page)) in current_page_pairs.iter().enumerate() {
+            for key in page_identity_keys_from_objects(oid, current_objects) {
+                current_pages_by_key.entry(key).or_insert(page_idx);
+            }
+        }
+
+        for revision_index in self.published_page_revision_indices(space_index) {
+            let page_pairs = self.build_page_pairs_for_revision(space_index, revision_index);
+            let timestamp = self.revision_last_modified_timestamp(space_index, revision_index);
+            let revision_objects = self.get_snapshot_objects(space_index, Some(revision_index));
+            for (oid, page) in page_pairs {
+                let mut page_id = None;
+                for key in page_identity_keys_from_objects(&oid, revision_objects.as_ref()) {
+                    if let Some(found) = current_pages_by_key.get(&key) {
+                        page_id = Some(*found);
+                        break;
+                    }
+                }
+                let page_id = match page_id {
+                    Some(found) => found,
+                    None => continue,
+                };
+                histories_by_identity[page_id].push((timestamp, revision_index, page));
+            }
+        }
+
+        let mut result: Vec<Vec<Page>> = Vec::with_capacity(current_page_pairs.len());
+        for (page_idx, (_oid, current_page)) in current_page_pairs.iter().enumerate() {
+            let mut revisions = std::mem::take(&mut histories_by_identity[page_idx]);
+            if revisions.is_empty() {
+                result.push(vec![current_page.clone()]);
+                continue;
+            }
+            revisions.sort_by(|a, b| {
+                (a.0.is_none(), a.0.unwrap_or(0), a.1).cmp(&(b.0.is_none(), b.0.unwrap_or(0), b.1))
+            });
+            let mut unique: Vec<Page> = Vec::new();
+            let mut last_signature: Option<String> = None;
+            for (_, _, page) in revisions {
+                let signature = page_text_signature(&page);
+                if last_signature.as_deref() != Some(signature.as_str()) {
+                    unique.push(page);
+                    last_signature = Some(signature);
+                }
+            }
+            if let Some(last) = unique.last_mut() {
+                *last = current_page.clone();
+                result.push(unique);
+            } else {
+                result.push(vec![current_page.clone()]);
+            }
+        }
+        result
+    }
+
+    /// The page revision indices that were published (latest root per context),
+    /// ordered by last-modified timestamp then index. Mirrors
+    /// `_published_page_revision_indices`.
+    fn published_page_revision_indices(&self, space_index: usize) -> Vec<usize> {
+        let space = &self.parsed.object_spaces[space_index];
+        let mut candidates: Vec<(Option<i64>, usize)> = Vec::new();
+        let mut seen_indices: HashSet<usize> = HashSet::new();
+        for (context_id, root) in space.iter_latest_roots(ROOT_ROLE_DEFAULT_CONTENT) {
+            let revision_index = match space
+                .get_latest_revision_index(ROOT_ROLE_DEFAULT_CONTENT, context_id.as_ref())
+            {
+                Some(index) => index,
+                None => continue,
+            };
+            if seen_indices.contains(&revision_index) {
+                continue;
+            }
+            let revision_objects = self.get_snapshot_objects(space_index, Some(revision_index));
+            let record = match revision_objects.get(&root) {
+                Some(record) => record,
+                None => continue,
+            };
+            if !matches!(record.jcid_name.as_str(), "PageManifestNode" | "PageNode") {
+                continue;
+            }
+            seen_indices.insert(revision_index);
+            let timestamp = self.revision_last_modified_timestamp(space_index, revision_index);
+            candidates.push((timestamp, revision_index));
+        }
+        candidates.sort_by(|a, b| {
+            (a.0.is_none(), a.0.unwrap_or(0), a.1).cmp(&(b.0.is_none(), b.0.unwrap_or(0), b.1))
+        });
+        candidates.into_iter().map(|(_, index)| index).collect()
+    }
+
+    /// The `LastModifiedTimeStamp` of a revision's `RevisionMetaData`, if any.
+    /// Mirrors `_revision_last_modified_timestamp`.
+    fn revision_last_modified_timestamp(
+        &self,
+        space_index: usize,
+        revision_index: usize,
+    ) -> Option<i64> {
+        let space = &self.parsed.object_spaces[space_index];
+        let revision = space.revisions.get(revision_index)?;
+        for record in revision.objects.values() {
+            if record.jcid_name != "RevisionMetaData" {
+                continue;
+            }
+            if let Some(value) = as_int(record.properties.get("LastModifiedTimeStamp")) {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    /// Build the `(oid, Page)` pairs for a specific revision snapshot. Mirrors
+    /// `_build_page_pairs_for_revision`.
+    fn build_page_pairs_for_revision(
+        &self,
+        space_index: usize,
+        revision_index: usize,
+    ) -> Vec<(ExtendedGuid, Page)> {
+        let objects = self.get_snapshot_objects(space_index, Some(revision_index));
+        let objects = objects.as_ref();
+        let root = self.get_snapshot_root(space_index, Some(revision_index));
+        let logical_root =
+            root.and_then(|root| self.build_logical_node(&root, objects, &mut HashSet::new()));
+        self.build_page_infos(&logical_root, objects)
+            .into_iter()
+            .map(|(oid, _logical, page)| (oid, page))
+            .collect()
     }
 
     fn build_page_infos(
@@ -1218,6 +1416,7 @@ fn count_content(objects: &ObjMap) -> usize {
 
 struct PageEntry {
     page: Page,
+    history: Vec<Page>,
     topology: Option<i64>,
     section_order: Option<usize>,
     space_order: usize,
