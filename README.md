@@ -9,10 +9,10 @@ It parses the MS-ONESTORE / MS-ONE binary container with **no external dependenc
 the notebook as a DOM of pages, outlines, rich text, images, attachments, tables, tags, and
 numbered lists — with no Microsoft OneNote installation or COM automation involved.
 
-> **Status — Stage 3.** This build **reads** OneNote files from the test folder, exposes the
+> **Status — Stage 4.** This build **reads** OneNote files from the test folder, exposes the
 > full read-only DOM and traversal/query API, reconstructs multi-revision page history
-> (`LoadOptions { load_history: true }`), and matches the Python reference on tag and rich-text
-> fidelity. PDF export is planned for a later stage (see [Roadmap](#roadmap)).
+> (`LoadOptions { load_history: true }`), matches the Python reference on tag and rich-text
+> fidelity, and **exports PDF** via a dependency-free writer (`Document::save*`, `PdfSaveOptions`).
 
 ## Quick start
 
@@ -73,7 +73,7 @@ The module structure mirrors the Python package 1:1.
 | [`src/enums.rs`](src/enums.rs) | `enums.py` | `FileFormat`, `SaveFormat`, `HorizontalAlignment`, `TagStatus`, `NodeType` |
 | [`src/error.rs`](src/error.rs) | `exceptions.py` | `AsposeNoteError` (base + 5 variants) |
 | [`src/model.rs`](src/model.rs) | `model.py` | DOM nodes, `Document`, visitor, `Save` dispatch |
-| [`src/saving/`](src/saving) | `saving/` | `SaveOptions`, `PdfSaveOptions` (PDF writer: later stage) |
+| [`src/saving/`](src/saving) | `saving/` | `SaveOptions`, `PdfSaveOptions`, and the zero-dependency `pdf_writer` |
 | [`src/internal/onestore/parser.rs`](src/internal/onestore/parser.rs) | `_internal/onestore/parser.py` | MS-ONESTORE container parser |
 | [`src/internal/ms_one/loader.rs`](src/internal/ms_one/loader.rs) | `_internal/ms_one/loader.py` | Object graph → public DOM |
 | [`src/internal/ms_one/entities.rs`](src/internal/ms_one/entities.rs) | `_internal/ms_one/entities/` | Intermediate logical tree |
@@ -117,7 +117,7 @@ decoding/truncation/exception coverage) and runs against the same `.one` fixture
   traversal/query API, tags, and rich-text runs. ✅
 - **Stage 2** — full page-history reconstruction (`LoadOptions { load_history: true }`). ✅
 - **Stage 3** — exhaustive rich-text / tag fidelity hardening. ✅
-- **Stage 4** — PDF export (`Document::save`, `PdfSaveOptions`) and golden-output tests.
+- **Stage 4** — PDF export (`Document::save`, `PdfSaveOptions`) and golden-output tests. ✅
 - **Stage 5** — runnable examples, published docs, and CI.
 
 ## Scope and limitations
@@ -125,5 +125,7 @@ decoding/truncation/exception coverage) and runs against the same `.one` fixture
 - Reading only — writing `.one` back out is not implemented.
 - Password-protected documents are not supported (`LoadOptions { document_password }` raises
   `AsposeNoteError::IncorrectPassword`).
-- `Document::save` currently reports `AsposeNoteError::UnsupportedSaveFormat`; PDF export lands in
-  Stage 4.
+- `Document::save` exports **PDF** (`SaveFormat::Pdf`); other formats raise
+  `AsposeNoteError::UnsupportedSaveFormat`. The writer uses the standard Helvetica fonts, so
+  non-WinAnsi glyphs (e.g. Cyrillic) are drawn as `?` in the PDF — embedding a Unicode font is a
+  possible future enhancement.

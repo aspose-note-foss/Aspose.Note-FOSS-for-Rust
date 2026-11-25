@@ -9,7 +9,7 @@
 
 use std::cell::{Ref, RefCell, RefMut};
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::rc::{Rc, Weak};
 
@@ -664,6 +664,12 @@ impl Node {
             NodeData::AttachedFile(_) => Some(NodeType::AttachedFile),
             _ => None,
         }
+    }
+
+    /// The node's logical children used for traversal (the three rich-text
+    /// slots for a `Title`, `children` for composites, nothing for leaves).
+    pub fn child_nodes(&self) -> Vec<Node> {
+        logical_children(self)
     }
 }
 
@@ -2252,9 +2258,9 @@ impl Document {
             .collect()
     }
 
-    /// Save the document. PDF export is implemented in a later stage; this
-    /// currently validates the requested format and reports
-    /// [`AsposeNoteError::UnsupportedSaveFormat`].
+    /// Save the document to a file, inferring the format from the path
+    /// extension when `format` is `None`. Only [`SaveFormat::Pdf`] targets are
+    /// supported.
     pub fn save_to_path<P: AsRef<Path>>(
         &self,
         path: P,
@@ -2264,30 +2270,53 @@ impl Document {
             Some(format) => format,
             None => infer_save_format(path.as_ref())?,
         };
-        self.save_resolved(save_format)
+        let options = PdfSaveOptions::new();
+        let bytes = self.render_bytes(save_format, &options)?;
+        std::fs::write(path, bytes)?;
+        Ok(())
     }
 
+    /// Save the document to a file using explicit [`PdfSaveOptions`].
     pub fn save_with_options<P: AsRef<Path>>(
         &self,
-        _path: P,
+        path: P,
         options: &PdfSaveOptions,
     ) -> Result<(), AsposeNoteError> {
-        self.save_resolved(options.save_format())
+        let bytes = self.render_bytes(options.save_format(), options)?;
+        std::fs::write(path, bytes)?;
+        Ok(())
     }
 
-    pub fn save_to_writer<W: std::io::Write>(
+    /// Save the document to any writer in the given format.
+    pub fn save_to_writer<W: Write>(
         &self,
-        _writer: &mut W,
+        writer: &mut W,
         format: SaveFormat,
     ) -> Result<(), AsposeNoteError> {
-        self.save_resolved(format)
+        let options = PdfSaveOptions::new();
+        let bytes = self.render_bytes(format, &options)?;
+        writer.write_all(&bytes)?;
+        Ok(())
     }
 
-    fn save_resolved(&self, format: SaveFormat) -> Result<(), AsposeNoteError> {
+    /// Save the document to any writer using explicit [`PdfSaveOptions`].
+    pub fn save_to_writer_with_options<W: Write>(
+        &self,
+        writer: &mut W,
+        options: &PdfSaveOptions,
+    ) -> Result<(), AsposeNoteError> {
+        let bytes = self.render_bytes(options.save_format(), options)?;
+        writer.write_all(&bytes)?;
+        Ok(())
+    }
+
+    fn render_bytes(
+        &self,
+        format: SaveFormat,
+        options: &PdfSaveOptions,
+    ) -> Result<Vec<u8>, AsposeNoteError> {
         match format {
-            SaveFormat::Pdf => Err(AsposeNoteError::unsupported_save_format(
-                "PDF export is not implemented in this build (stage 1 opens files only)",
-            )),
+            SaveFormat::Pdf => Ok(crate::saving::pdf_writer::write_pdf(self, options)),
         }
     }
 }

@@ -2,7 +2,7 @@
 
 This document is the living implementation plan for porting
 [`aspose-note-for-python`](../aspose-note-for-python) (`aspose-note-foss`, v26.9.0) to Rust as the
-crate **`aspose-note-foss`** (import name `aspose_note`). It records the **completed Stages 1–3** and
+crate **`aspose-note-foss`** (import name `aspose_note`). It records the **completed Stages 1–4** and
 the **planned future stages**.
 
 > Goal: same module structure, same public API surface, and the same test set as the Python
@@ -28,7 +28,7 @@ src/enums.rs                       ↔ enums.py
 src/error.rs                       ↔ exceptions.py
 src/model.rs                       ↔ model.py                     (DOM, Document, visitor, save dispatch)
 src/saving/{mod,options}.rs        ↔ saving/{__init__,options}.py
-src/saving/pdf_writer.rs           ↔ saving/pdf_writer.py         (STAGE 4 — not yet created)
+src/saving/pdf_writer.rs           ↔ saving/pdf_writer.py         (zero-dep PDF writer)
 src/internal/onestore/parser.rs    ↔ _internal/onestore/parser.py
 src/internal/ms_one/loader.rs      ↔ _internal/ms_one/loader.py
 src/internal/ms_one/entities.rs    ↔ _internal/ms_one/entities/
@@ -63,7 +63,7 @@ traversal/query API.
 - **Save options** (`saving/options.rs`): `SaveOptions` base + `PdfSaveOptions`.
 - **Fixtures**: all 12 `.one` files copied to `testfiles/`.
 
-### Test coverage — 73 tests passing, `cargo clippy` clean
+### Test coverage — 82 tests passing, `cargo clippy` clean
 
 | Python test module | Rust location | Status |
 |---|---|---|
@@ -76,9 +76,9 @@ traversal/query API.
 | `test_aspose_note_parser_truncation` | unit tests in `parser.rs` | ✅ ported |
 | `test_aspose_note_text_decoding` | unit tests in `loader.rs` | ✅ ported |
 | `test_aspose_note_history` | `tests/history.rs` | ✅ ported (Stage 2) |
-| `test_aspose_note_compat_smoke` | `dom_document.rs` + `imports_smoke.rs` | ◑ non-PDF parts ported; `Save(..Pdf)` → Stage 4 |
-| `test_aspose_note_save_options` | — | ◻ Stage 4 (PDF) |
-| `test_aspose_note_pdf_goldens` | — | ◻ Stage 4 (PDF) |
+| `test_aspose_note_compat_smoke` | `dom_document.rs` + `imports_smoke.rs` | ✅ ported (incl. `Save(..Pdf)`) |
+| `test_aspose_note_save_options` | `tests/pdf_export.rs` | ✅ ported (Stage 4) |
+| `test_aspose_note_pdf_goldens` | `tests/pdf_export.rs` | ✅ ported (Stage 4) |
 
 Validated against Python reference values, e.g. the SimpleTable grid
 `[["1","2","3"],["6","5","4"],["7","8","9"],["b","a","0"]]`, subpage titles/levels
@@ -143,16 +143,34 @@ behaviour down with targeted tests whose expected values were generated from the
 
 ---
 
-## 5. Stage 4 — PDF export
+## 5. Stage 4 — PDF export — ✅ COMPLETE
 
-- Create `saving/pdf_writer.rs` (`write_pdf`) and make `Document::save*` produce PDF for
-  `SaveFormat::Pdf` instead of returning `UnsupportedSaveFormat`.
-- Port `PdfSaveOptions` behavior (image compression, JPEG quality, page settings/range).
-- **Golden tests**: the Python goldens assert an exact ReportLab operator sequence
-  (`tests/goldens/pdf/*.manifest.json` — text + `layout_ops` + links digest). Rust has no ReportLab,
-  so either (a) reproduce the operator stream with a chosen PDF backend, or (b) regenerate goldens
-  against the Rust writer while preserving the manifest schema. **Open decision** — recommend (b).
-- Port `test_aspose_note_save_options` and `test_aspose_note_pdf_goldens`.
+`Document::save*` now produces PDF for `SaveFormat::Pdf` via a hand-rolled, **zero-dependency** PDF
+writer. Golden parity is resolved with **option (b)** — the Rust writer owns the manifest schema —
+and in practice the Rust semantic manifests match the Python/ReportLab goldens 1:1.
+
+### Delivered
+
+- **`saving/pdf_writer.rs`** (`write_pdf`): a dependency-free PDF generator on `std` only — objects,
+  xref, content streams, the standard Helvetica font family (WinAnsi; non-WinAnsi glyphs such as
+  Cyrillic are drawn as `?` while the manifest keeps the true text), JPEG `DCTDecode` and RGB-PNG
+  `FlateDecode`-with-PNG-predictor image XObjects, and `/URI` link annotations. The layout mirrors the
+  Python traversal: title/date/time, outline runs with list markers (numeric/alpha/roman nesting via
+  `_resolve_list_marker_text`), top-level rich text, tables (row-major cells), images, attachment
+  filenames, hyperlink field-codes → links, and subpages as separate PDF pages.
+- **`Document::save_to_path` / `save_with_options` / `save_to_writer` / `save_to_writer_with_options`**
+  render real PDFs; `PdfSaveOptions` page range (`PageIndex` / `PageCount`) and page settings are honored.
+- **`build_pdf_manifest`** produces the semantic manifest (page count + per-page text, links, image
+  count) from the same layout pass.
+- **Golden & behavioral tests** (`tests/pdf_export.rs`): `pdf_manifests_match_golden` reproduces the
+  Python semantic goldens for all 12 fixtures; plus list-marker, attachment-filename, hyperlink,
+  page-range, two-page subpage, `%PDF` validity, and options round-trip tests. Externally validated
+  with `pypdf` (all 12 parse; page/image counts correct; Latin text extracts).
+
+### Follow-ups (optional)
+
+- Embed a Unicode (TrueType) font to render non-WinAnsi text (e.g. Cyrillic) instead of `?`.
+- Richer visual fidelity (true coordinates/fonts/tag icons) is not required by the semantic manifest.
 
 ---
 
@@ -168,8 +186,10 @@ behaviour down with targeted tests whose expected values were generated from the
 
 ## 7. Risks / open questions
 
-- **PDF goldens** are tightly coupled to ReportLab output (Stage 4) — likely require regenerating
-  goldens for the Rust backend.
+- **PDF goldens** — *resolved (Stage 4)*: the Rust writer owns the manifest schema (option b), and in
+  practice its semantic manifests (text/links/image_count/page_count) match the Python/ReportLab
+  goldens 1:1 for all 12 fixtures. The ReportLab `layout_ops` operator stream is intentionally not
+  reproduced (it is not part of the semantic comparison).
 - **DOM identity**: Python `is`/`==` semantics map to `Node::ptr_eq` / handle `PartialEq` in Rust;
   keep this in mind when porting identity-based history assertions.
 - **Snapshot cost**: object-map snapshots are cloned and cached; fine for the small fixtures, revisit

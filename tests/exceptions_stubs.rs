@@ -86,10 +86,11 @@ fn save_non_pdf_path_raises() {
 }
 
 #[test]
-fn save_pdf_is_not_yet_implemented() {
-    // Stage 1 opens files only; PDF export arrives in a later stage.
+fn save_pdf_writes_valid_pdf() {
     let doc = Document::open(fixture("FormattedRichText.one")).unwrap();
     let out = std::env::temp_dir().join("aspose_note_rust_out.pdf");
-    let result = doc.save_to_path(&out, Some(SaveFormat::Pdf));
-    assert!(matches!(result, Err(AsposeNoteError::UnsupportedSaveFormat(_))));
+    doc.save_to_path(&out, Some(SaveFormat::Pdf)).unwrap();
+    let bytes = std::fs::read(&out).unwrap();
+    assert!(bytes.starts_with(b"%PDF"));
+    let _ = std::fs::remove_file(&out);
 }
