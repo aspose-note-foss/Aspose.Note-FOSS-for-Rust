@@ -2,7 +2,7 @@
 
 This document is the living implementation plan for porting
 [`aspose-note-for-python`](../aspose-note-for-python) (`aspose-note-foss`, v26.9.0) to Rust as the
-crate **`aspose-note-foss`** (import name `aspose_note`). It records the **completed Stage 1** and
+crate **`aspose-note-foss`** (import name `aspose_note`). It records the **completed Stages 1–2** and
 the **planned future stages**.
 
 > Goal: same module structure, same public API surface, and the same test set as the Python
@@ -63,7 +63,7 @@ traversal/query API.
 - **Save options** (`saving/options.rs`): `SaveOptions` base + `PdfSaveOptions`.
 - **Fixtures**: all 12 `.one` files copied to `testfiles/`.
 
-### Test coverage — 65 tests passing, `cargo clippy` clean
+### Test coverage — 68 tests passing, `cargo clippy` clean
 
 | Python test module | Rust location | Status |
 |---|---|---|
@@ -75,7 +75,7 @@ traversal/query API.
 | `test_aspose_note_tags` | `tests/tags.rs` | ✅ ported |
 | `test_aspose_note_parser_truncation` | unit tests in `parser.rs` | ✅ ported |
 | `test_aspose_note_text_decoding` | unit tests in `loader.rs` | ✅ ported |
-| `test_aspose_note_history` | `tests/history.rs` | ◑ parser-level roots ported; full `LoadHistory` ordering → Stage 2 |
+| `test_aspose_note_history` | `tests/history.rs` | ✅ ported (Stage 2) |
 | `test_aspose_note_compat_smoke` | `dom_document.rs` + `imports_smoke.rs` | ◑ non-PDF parts ported; `Save(..Pdf)` → Stage 4 |
 | `test_aspose_note_save_options` | — | ◻ Stage 4 (PDF) |
 | `test_aspose_note_pdf_goldens` | — | ◻ Stage 4 (PDF) |
@@ -94,23 +94,28 @@ run styles (`This`→highlight 65535, `text`→bold, `is `→highlight 16776960,
 
 ---
 
-## 3. Stage 2 — Page history (`LoadOptions.load_history`)
+## 3. Stage 2 — Page history (`LoadOptions.load_history`) — ✅ COMPLETE
 
-Reconstruct full multi-revision page history, matching the Python `_Builder` history logic.
+Full multi-revision page history is reconstructed when `LoadOptions { load_history: true }` is set,
+matching the Python `_Builder` history logic.
 
-- Port `_published_page_revision_indices`, `_build_page_histories`, `_page_text_signature`,
-  `_page_identity_keys_from_objects`, `_build_page_pairs_for_revision`, and the `_run_in_space`
-  snapshot-restore pattern (already expressible via the explicit `objects`/`space`/`revision`
-  threading used in the Stage 1 loader).
-- Wire `include_page_history` through `Builder::build` so `page_histories` carries ordered prior
-  versions instead of the current-only placeholder.
-- Populate `Document::from_loaded` so `get_page_history(page)` returns `Current` plus ordered
-  versions.
-- **Port the deferred `history` tests**: `get_page_history_returns_all_revisions_in_order`
+### Delivered
+
+- Ported `_published_page_revision_indices`, `_build_page_histories`,
+  `_revision_last_modified_timestamp`, `_page_identity_keys_from_objects`, `_page_text_signature`,
+  and `_build_page_pairs_for_revision` into `internal/ms_one/loader.rs`. The Python `_run_in_space`
+  snapshot-restore pattern is expressed via explicit `space_index` / `revision_index` / `objects`
+  threading rather than mutable `self` state.
+- `Builder::build` now returns real `page_histories` — ordered prior versions sorted by
+  last-modified timestamp (then revision index), deduped by text signature, with the current page as
+  the final entry — instead of the current-only placeholder; `include_page_history` gates it.
+- `Document::from_loaded` maps each history list to a `PageHistory`, so `get_page_history(page)`
+  returns `Current` plus the ordered prior versions (existing wiring, now fed real data).
+- **Ported the deferred `history` tests**: `get_page_history_returns_all_revisions_in_order`
   (`SimpleHistory` → `["", "First text", "Second text"]`, current "Third text"),
-  `incremental_history_reconstructs_simple_table_versions`,
-  `simple_table_published_history_matches_ui_structure`,
-  `incremental_history_reconstructs_image_alignment_versions`.
+  `incremental_history_reconstructs_simple_table_versions` (`["", "fdf"]`, current "0"),
+  `simple_table_published_history_matches_ui_structure` (2 prior versions, UI-matching grid/outlines),
+  and `incremental_history_reconstructs_image_alignment_versions`.
 
 ---
 

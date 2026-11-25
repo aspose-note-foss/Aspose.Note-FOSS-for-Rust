@@ -9,9 +9,10 @@ It parses the MS-ONESTORE / MS-ONE binary container with **no external dependenc
 the notebook as a DOM of pages, outlines, rich text, images, attachments, tables, tags, and
 numbered lists — with no Microsoft OneNote installation or COM automation involved.
 
-> **Status — Stage 1.** This build **reads** OneNote files from the test folder and exposes the
-> full read-only DOM and traversal/query API. PDF export and full page-history reconstruction are
-> planned for later stages (see [Roadmap](#roadmap)).
+> **Status — Stage 2.** This build **reads** OneNote files from the test folder, exposes the
+> full read-only DOM and traversal/query API, and reconstructs multi-revision page history
+> (`LoadOptions { load_history: true }`). PDF export is planned for a later stage (see
+> [Roadmap](#roadmap)).
 
 ## Quick start
 
@@ -106,14 +107,15 @@ cargo test
 cargo clippy --all-targets
 ```
 
-The test suite mirrors the Python `tests/` directory (open/DOM/content/tags/rich-text/decoding/
-truncation/exception coverage) and runs against the same `.one` fixtures in [`testfiles/`](testfiles).
+The test suite mirrors the Python `tests/` directory (open/DOM/content/tags/rich-text/history/
+decoding/truncation/exception coverage) and runs against the same `.one` fixtures in
+[`testfiles/`](testfiles).
 
 ## Roadmap
 
-- **Stage 1 (current)** — open `.one` files, build the read-only DOM, and expose the
+- **Stage 1** — open `.one` files, build the read-only DOM, and expose the
   traversal/query API, tags, and rich-text runs. ✅
-- **Stage 2** — full page-history reconstruction (`LoadOptions { load_history: true }`).
+- **Stage 2** — full page-history reconstruction (`LoadOptions { load_history: true }`). ✅
 - **Stage 3** — exhaustive rich-text / tag fidelity hardening.
 - **Stage 4** — PDF export (`Document::save`, `PdfSaveOptions`) and golden-output tests.
 - **Stage 5** — runnable examples, published docs, and CI.
