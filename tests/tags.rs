@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use aspose_note::{
-    AttachedFile, Document, Image, Outline, OutlineElement, RichText, Table, TypedNode,
+    AttachedFile, Document, Image, Outline, OutlineElement, RichText, Table, TagStatus, TypedNode,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -188,4 +188,78 @@ fn attachment_with_tag_fixture_has_tags() {
     let tags = collect_all_tags(&doc);
     assert!(!tags.is_empty());
     assert!(tags.iter().any(|(label, icon)| tag_is_meaningful(label, *icon)));
+}
+
+#[test]
+fn tag_icons_status_and_colors_match_reference() {
+    let doc = Document::open(fixture("NumberedListWithTags.one")).unwrap();
+    let outline_element = doc
+        .get_child_nodes::<OutlineElement>()
+        .into_iter()
+        .find(|oe| {
+            oe.get_child_nodes::<RichText>()
+                .first()
+                .is_some_and(|rt| rt.text() == "First-third")
+        })
+        .expect("First-third outline element");
+    let tags = outline_element.get_child_nodes::<RichText>().remove(0).tags();
+
+    // Exact label -> icon shape mapping in dedup (first-seen) order.
+    assert_eq!(
+        tags.iter()
+            .map(|t| (t.label().unwrap_or_default(), t.icon()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("Запланировать собрание".to_string(), Some(12)),
+            ("Послушать музыку".to_string(), Some(121)),
+            ("Контакт".to_string(), Some(118)),
+            ("Вопрос".to_string(), Some(15)),
+            ("Дела".to_string(), Some(3)),
+            ("Важно".to_string(), Some(13)),
+        ]
+    );
+    // No completion time -> Open status; no colors/times on these tags.
+    assert!(tags.iter().all(|t| t.status() == TagStatus::Open));
+    assert!(tags
+        .iter()
+        .all(|t| t.font_color().is_none() && t.highlight().is_none()));
+    assert!(tags
+        .iter()
+        .all(|t| t.creation_time().is_none() && t.completed_time().is_none()));
+}
+
+#[test]
+fn image_and_attachment_tags_expose_icons_and_status() {
+    let image_doc = Document::open(fixture("ImageWithTag.one")).unwrap();
+    let image = image_doc
+        .get_child_nodes::<Image>()
+        .into_iter()
+        .find(|img| !img.tags().is_empty())
+        .expect("tagged image");
+    assert_eq!(
+        image
+            .tags()
+            .iter()
+            .map(|t| (t.label().unwrap_or_default(), t.icon(), t.status()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("Вопрос".to_string(), Some(15), TagStatus::Open),
+            ("Дела".to_string(), Some(3), TagStatus::Open),
+        ]
+    );
+
+    let attachment_doc = Document::open(fixture("AttachedFileWithTag.one")).unwrap();
+    let attachment = attachment_doc
+        .get_child_nodes::<AttachedFile>()
+        .into_iter()
+        .find(|af| !af.tags().is_empty())
+        .expect("tagged attachment");
+    assert_eq!(
+        attachment
+            .tags()
+            .iter()
+            .map(|t| (t.label().unwrap_or_default(), t.icon()))
+            .collect::<Vec<_>>(),
+        vec![("Важно".to_string(), Some(13)), ("Дела".to_string(), Some(3))]
+    );
 }

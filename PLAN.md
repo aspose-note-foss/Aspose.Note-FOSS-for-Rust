@@ -2,7 +2,7 @@
 
 This document is the living implementation plan for porting
 [`aspose-note-for-python`](../aspose-note-for-python) (`aspose-note-foss`, v26.9.0) to Rust as the
-crate **`aspose-note-foss`** (import name `aspose_note`). It records the **completed Stages 1–2** and
+crate **`aspose-note-foss`** (import name `aspose_note`). It records the **completed Stages 1–3** and
 the **planned future stages**.
 
 > Goal: same module structure, same public API surface, and the same test set as the Python
@@ -63,7 +63,7 @@ traversal/query API.
 - **Save options** (`saving/options.rs`): `SaveOptions` base + `PdfSaveOptions`.
 - **Fixtures**: all 12 `.one` files copied to `testfiles/`.
 
-### Test coverage — 68 tests passing, `cargo clippy` clean
+### Test coverage — 73 tests passing, `cargo clippy` clean
 
 | Python test module | Rust location | Status |
 |---|---|---|
@@ -71,8 +71,8 @@ traversal/query API.
 | `test_aspose_note_dom_document` | `tests/dom_document.rs` | ✅ ported |
 | `test_aspose_note_dom_content` | `tests/dom_content.rs` | ✅ ported |
 | `test_aspose_note_exceptions_and_stubs` | `tests/exceptions_stubs.rs` | ✅ ported |
-| `test_aspose_note_richtext_formatting` | `tests/richtext_formatting.rs` | ✅ ported |
-| `test_aspose_note_tags` | `tests/tags.rs` | ✅ ported |
+| `test_aspose_note_richtext_formatting` | `tests/richtext_formatting.rs` | ✅ ported (+ Stage 3 fidelity) |
+| `test_aspose_note_tags` | `tests/tags.rs` | ✅ ported (+ Stage 3 fidelity) |
 | `test_aspose_note_parser_truncation` | unit tests in `parser.rs` | ✅ ported |
 | `test_aspose_note_text_decoding` | unit tests in `loader.rs` | ✅ ported |
 | `test_aspose_note_history` | `tests/history.rs` | ✅ ported (Stage 2) |
@@ -119,14 +119,27 @@ matching the Python `_Builder` history logic.
 
 ---
 
-## 4. Stage 3 — Tag & rich-text fidelity hardening
+## 4. Stage 3 — Tag & rich-text fidelity hardening — ✅ COMPLETE
 
-- Exhaustive tag extraction parity (labels, icons, status, colors, created/completed times) across
-  shared definitions and `NoteTagStates`, with the `_unique_tags` dedup semantics.
-- Rich-text edge cases: alignment, paragraph styles, hyperlink extraction, and run-boundary
-  robustness on all fixtures.
-- Add targeted cases only where Stage 2/3 behavior is newly introduced (avoid duplicating Stage 1
-  coverage).
+Verified that tag extraction and rich-text decoding match the Python reference 1:1, and locked the
+behaviour down with targeted tests whose expected values were generated from the reference package
+(`aspose-note-foss`, v26.9.0) running on the same fixtures.
+
+### Delivered
+
+- Confirmed tag parity: `collect_tags` / `tag_from_state` / `tag_from_record` / `unique_tags`
+  reproduce the Python label/icon/status/colors/created-completed extraction across shared
+  definitions and `NoteTagStates`, including the first-seen dedup order.
+- Confirmed rich-text parity: `build_richtext` / `decode_run_boundaries` / `text_style` /
+  `paragraph_style` / alignment / hyperlink decoding match, including per-run language, font metrics,
+  and `IsHyperlink` field-code detection.
+- **Added targeted fidelity tests** (no Stage 1 duplication):
+  - `tests/tags.rs`: `tag_icons_status_and_colors_match_reference` (NumberedListWithTags
+    `First-third` → ordered icons `[12, 121, 118, 15, 3, 13]`, all `Open`, no colors/times) and
+    `image_and_attachment_tags_expose_icons_and_status` (ImageWithTag / AttachedFileWithTag).
+  - `tests/richtext_formatting.rs`: `formatted_richtext_runs_expose_language_and_font_metrics`
+    (language `1033`, exact half-point font sizes and BGR colors) and
+    `formatted_richtext_marks_hyperlink_runs` (HYPERLINK field-code run flagged, plain word not).
 
 ---
 

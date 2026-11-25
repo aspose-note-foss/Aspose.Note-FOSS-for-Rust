@@ -183,3 +183,90 @@ fn formatted_richtext_run_boundaries_align_with_visible_text() {
     assert!(style_by_text["not"].is_italic);
     assert!(style_by_text["hyperlink"].is_underline);
 }
+
+#[test]
+fn formatted_richtext_runs_expose_language_and_font_metrics() {
+    let doc = Document::open(fixture("FormattedRichText.one")).unwrap();
+    let target = doc
+        .get_child_nodes::<RichText>()
+        .into_iter()
+        .find(|rt| rt.text().contains("hyperlink. This text is not a hyperlink."))
+        .unwrap();
+    let runs = target.text_runs();
+
+    // Every run carries the document language, mirroring the reference.
+    assert!(runs.iter().all(|run| run.style.language == Some(1033)));
+
+    // Exact font size / color per run (half-point sizes, BGR color ints) —
+    // fields the boundary test above does not assert.
+    let style_by_text: HashMap<String, TextStyle> = runs
+        .iter()
+        .map(|run| (run.text.clone(), run.style.clone()))
+        .collect();
+    assert_eq!(style_by_text["is"].font_size, Some(16.0));
+    assert_eq!(style_by_text["is"].font_color, Some(2247912));
+    assert_eq!(style_by_text["This"].font_size, Some(20.0));
+    assert_eq!(style_by_text["text"].font_size, Some(9.0));
+    assert_eq!(style_by_text["text"].font_color, Some(5287936));
+    assert_eq!(style_by_text["is "].font_size, Some(14.0));
+    assert_eq!(style_by_text["is "].font_color, Some(192));
+    assert_eq!(style_by_text["hyperlink"].font_size, Some(18.0));
+    assert_eq!(style_by_text["hyperlink"].font_color, Some(6299648));
+}
+
+#[test]
+fn formatted_richtext_marks_hyperlink_runs() {
+    let doc = Document::open(fixture("FormattedRichText.one")).unwrap();
+    let target = doc
+        .get_child_nodes::<RichText>()
+        .into_iter()
+        .find(|rt| rt.text().contains("hyperlink. This text is not a hyperlink."))
+        .unwrap();
+    let runs = target.text_runs();
+
+    // The HYPERLINK field-code run (address carried inline) is flagged a link,
+    // and exactly the field code plus its visible text are hyperlinks.
+    let field = runs
+        .iter()
+        .find(|run| run.text.contains("HYPERLINK"))
+        .expect("hyperlink field-code run");
+    assert!(field.style.is_hyperlink);
+    assert!(field.text.contains("www.google.com"));
+    assert_eq!(runs.iter().filter(|run| run.style.is_hyperlink).count(), 2);
+
+    // The standalone word "hyperlink" in "This text is not a hyperlink." is not a link.
+    let plain = runs
+        .iter()
+        .find(|run| run.text == "hyperlink" && run.style.is_underline)
+        .expect("plain underlined hyperlink word");
+    assert!(!plain.style.is_hyperlink);
+}
+
+#[test]
+fn text_runs_partition_text_on_all_fixtures() {
+    let fixtures = [
+        "3ImagesWithDifferentAlignment.one",
+        "AttachedFileWithTag.one",
+        "FormattedRichText.one",
+        "ImageWithTag.one",
+        "Issue1Subpages.one",
+        "NumberedListWithTags.one",
+        "OnePageWithFile.one",
+        "SimpleHistory.one",
+        "SimpleImageFromSeparateFile.one",
+        "SimpleTable.one",
+        "TableWithTag.one",
+        "TagSizes.one",
+    ];
+    for name in fixtures {
+        let doc = Document::open(fixture(name)).unwrap();
+        for rich_text in doc.get_child_nodes::<RichText>() {
+            let concatenated: String = rich_text
+                .text_runs()
+                .iter()
+                .map(|run| run.text.clone())
+                .collect();
+            assert_eq!(concatenated, rich_text.text(), "run partition mismatch in {name}");
+        }
+    }
+}

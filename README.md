@@ -9,10 +9,10 @@ It parses the MS-ONESTORE / MS-ONE binary container with **no external dependenc
 the notebook as a DOM of pages, outlines, rich text, images, attachments, tables, tags, and
 numbered lists — with no Microsoft OneNote installation or COM automation involved.
 
-> **Status — Stage 2.** This build **reads** OneNote files from the test folder, exposes the
-> full read-only DOM and traversal/query API, and reconstructs multi-revision page history
-> (`LoadOptions { load_history: true }`). PDF export is planned for a later stage (see
-> [Roadmap](#roadmap)).
+> **Status — Stage 3.** This build **reads** OneNote files from the test folder, exposes the
+> full read-only DOM and traversal/query API, reconstructs multi-revision page history
+> (`LoadOptions { load_history: true }`), and matches the Python reference on tag and rich-text
+> fidelity. PDF export is planned for a later stage (see [Roadmap](#roadmap)).
 
 ## Quick start
 
@@ -116,7 +116,7 @@ decoding/truncation/exception coverage) and runs against the same `.one` fixture
 - **Stage 1** — open `.one` files, build the read-only DOM, and expose the
   traversal/query API, tags, and rich-text runs. ✅
 - **Stage 2** — full page-history reconstruction (`LoadOptions { load_history: true }`). ✅
-- **Stage 3** — exhaustive rich-text / tag fidelity hardening.
+- **Stage 3** — exhaustive rich-text / tag fidelity hardening. ✅
 - **Stage 4** — PDF export (`Document::save`, `PdfSaveOptions`) and golden-output tests.
 - **Stage 5** — runnable examples, published docs, and CI.
 
