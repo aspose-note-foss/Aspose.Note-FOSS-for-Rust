@@ -9,10 +9,11 @@ It parses the MS-ONESTORE / MS-ONE binary container with **no external dependenc
 the notebook as a DOM of pages, outlines, rich text, images, attachments, tables, tags, and
 numbered lists — with no Microsoft OneNote installation or COM automation involved.
 
-> **Status — Stage 4.** This build **reads** OneNote files from the test folder, exposes the
+> **Status — feature-complete (Stages 1–5).** This build **reads** OneNote files, exposes the
 > full read-only DOM and traversal/query API, reconstructs multi-revision page history
 > (`LoadOptions { load_history: true }`), matches the Python reference on tag and rich-text
 > fidelity, and **exports PDF** via a dependency-free writer (`Document::save*`, `PdfSaveOptions`).
+> Ships with runnable examples and CI.
 
 ## Quick start
 
@@ -108,8 +109,21 @@ cargo clippy --all-targets
 ```
 
 The test suite mirrors the Python `tests/` directory (open/DOM/content/tags/rich-text/history/
-decoding/truncation/exception coverage) and runs against the same `.one` fixtures in
+decoding/truncation/exception/PDF-export coverage) and runs against the same `.one` fixtures in
 [`testfiles/`](testfiles).
+
+## Examples
+
+Runnable Cargo examples live in [`examples/`](examples):
+
+```bash
+cargo run --example extract_text   # print a page's rich text
+cargo run --example save_images    # write embedded images to out_images/
+cargo run --example export_pdf     # export a document to out.pdf
+```
+
+Continuous integration (`.github/workflows/ci.yml`) runs `cargo build` / `cargo test` /
+`cargo clippy` on Linux and Windows.
 
 ## Roadmap
 
@@ -118,7 +132,7 @@ decoding/truncation/exception coverage) and runs against the same `.one` fixture
 - **Stage 2** — full page-history reconstruction (`LoadOptions { load_history: true }`). ✅
 - **Stage 3** — exhaustive rich-text / tag fidelity hardening. ✅
 - **Stage 4** — PDF export (`Document::save`, `PdfSaveOptions`) and golden-output tests. ✅
-- **Stage 5** — runnable examples, published docs, and CI.
+- **Stage 5** — runnable examples, published docs, and CI. ✅
 
 ## Scope and limitations
 

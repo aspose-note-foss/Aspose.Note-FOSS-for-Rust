@@ -7,7 +7,12 @@
 //!
 //! The primary entry point is [`Document`], which loads a `.one` file and
 //! exposes its pages as a tree of [`Page`], [`Outline`], [`OutlineElement`],
-//! [`RichText`], [`Image`], [`Table`], and [`AttachedFile`] nodes.
+//! [`RichText`], [`Image`], [`Table`], and [`AttachedFile`] nodes. Documents can
+//! also be exported to PDF via [`Document::save_to_path`] and the
+//! [`saving::PdfSaveOptions`] type.
+//!
+//! See the `examples/` directory (`extract_text`, `save_images`, `export_pdf`)
+//! for runnable usage, e.g. `cargo run --example extract_text`.
 
 pub mod enums;
 pub mod error;

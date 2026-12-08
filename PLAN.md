@@ -2,8 +2,8 @@
 
 This document is the living implementation plan for porting
 [`aspose-note-for-python`](../aspose-note-for-python) (`aspose-note-foss`, v26.9.0) to Rust as the
-crate **`aspose-note-foss`** (import name `aspose_note`). It records the **completed Stages 1–4** and
-the **planned future stages**.
+crate **`aspose-note-foss`** (import name `aspose_note`). It records the **completed Stages 1–5** (all
+stages).
 
 > Goal: same module structure, same public API surface, and the same test set as the Python
 > package — expressed idiomatically in Rust. Delivered incrementally.
@@ -174,13 +174,22 @@ and in practice the Rust semantic manifests match the Python/ReportLab goldens 1
 
 ---
 
-## 6. Stage 5 — Examples, CI, docs
+## 6. Stage 5 — Examples, CI, docs — ✅ COMPLETE
 
-- `examples/`: ports of the Python examples (`extract_text`, `save_images`, `export_pdf` once Stage 4
-  lands) as Cargo examples.
-- CI: GitHub Actions running `cargo build` / `cargo test` / `cargo clippy` / `cargo fmt --check`
-  (with the MSVC toolchain on Windows runners; Linux runner for the dependency-free path).
-- Docs: finalize `README.md`, crate-level rustdoc, and publishing metadata.
+### Delivered
+
+- **`examples/`** — runnable Cargo examples ported from the Python ones:
+  `extract_text` (print a page's rich text), `save_images` (write embedded images to `out_images/`),
+  and `export_pdf` (save a document to `out.pdf`). Run with e.g. `cargo run --example extract_text`.
+- **CI** — `.github/workflows/ci.yml`: a build/test/clippy matrix on `ubuntu-latest` **and**
+  `windows-latest` (the crate is dependency-free, so Linux needs no MSVC; Windows runners provide the
+  MSVC linker), with `RUSTFLAGS=-D warnings` and `clippy --all-targets -- -D warnings` as gates. A
+  separate advisory `rustfmt` job runs `cargo fmt --all -- --check` with `continue-on-error` — the
+  crate is hand-formatted and intentionally not rustfmt-clean, so this surfaces suggestions without
+  blocking.
+- **Docs & metadata** — crate-level rustdoc now points at PDF export and the examples; `Cargo.toml`
+  carries `authors`, `documentation`, `description`, `license`, `keywords`, `categories`, and
+  `repository`; example outputs are git-ignored.
 
 ---
 

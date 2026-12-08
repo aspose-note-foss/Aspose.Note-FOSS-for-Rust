@@ -1,2 +1,6 @@
 /target
 Cargo.lock
+
+# Example outputs
+/out.pdf
+/out_images/
