@@ -143,3 +143,7 @@ Continuous integration (`.github/workflows/ci.yml`) runs `cargo build` / `cargo 
   `AsposeNoteError::UnsupportedSaveFormat`. The writer uses the standard Helvetica fonts, so
   non-WinAnsi glyphs (e.g. Cyrillic) are drawn as `?` in the PDF — embedding a Unicode font is a
   possible future enhancement.
+
+## License
+
+[MIT](LICENSE)
