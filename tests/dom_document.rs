@@ -2,7 +2,8 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use aspose_note::{
-    Document, DocumentVisitor, FileFormat, Outline, OutlineElement, Page, RichText, Title,
+    Document, DocumentVisitor, FileFormat, Image, Outline, OutlineElement, Page, RichText, Table,
+    Title,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -117,6 +118,34 @@ impl DocumentVisitor for CountingVisitor {
 
     fn visit_page_start(&mut self, _page: &Page) {
         self.pages += 1;
+    }
+}
+
+#[derive(Default)]
+struct ContentVisitor {
+    texts: Vec<RichText>,
+    images: Vec<Image>,
+}
+
+impl DocumentVisitor for ContentVisitor {
+    fn visit_rich_text_start(&mut self, rich_text: &RichText) {
+        self.texts.push(rich_text.clone());
+    }
+
+    fn visit_image_start(&mut self, image: &Image) {
+        self.images.push(image.clone());
+    }
+}
+
+#[test]
+fn accept_reaches_content_inside_tables() {
+    for name in ["SimpleTable.one", "TableWithTag.one", "3ImagesWithDifferentAlignment.one"] {
+        let doc = Document::open(fixture(name)).unwrap();
+        assert!(!doc.get_child_nodes::<Table>().is_empty(), "{name}");
+        let mut visitor = ContentVisitor::default();
+        doc.accept(&mut visitor);
+        assert_eq!(visitor.texts, doc.get_child_nodes::<RichText>(), "{name}");
+        assert_eq!(visitor.images, doc.get_child_nodes::<Image>(), "{name}");
     }
 }
 

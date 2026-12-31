@@ -893,7 +893,13 @@ fn accept_node<V: DocumentVisitor>(node: &Node, visitor: &mut V) {
             }
             visitor.visit_image_end(&handle);
         }
-        _ => {}
+        // Nodes without their own visitor methods, such as tables, still lead
+        // the visitor to their content.
+        _ => {
+            for child in logical_children(node) {
+                accept_node(&child, visitor);
+            }
+        }
     }
 }
 
