@@ -2207,7 +2207,7 @@ impl Document {
     ) -> Document {
         let document = Document::new();
         document.set_display_name(loaded.display_name);
-        for (page, history) in loaded.pages.into_iter().zip(loaded.page_histories.into_iter()) {
+        for (page, history) in loaded.pages.into_iter().zip(loaded.page_histories) {
             document.append_child_last(page.as_node());
             let ordered: Vec<Page> = if history.is_empty() {
                 vec![page.clone()]

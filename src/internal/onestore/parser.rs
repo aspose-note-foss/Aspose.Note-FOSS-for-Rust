@@ -1030,12 +1030,10 @@ fn process_revision_manifest(
                     }
                 }
             }
-            0x0B0 => {
-                if revision.is_some() {
-                    let (group_offset, group_size, _) =
-                        decode_chunk_reference(&node.payload, 0, node.stp_format, node.cb_format);
-                    process_group(data, &mut temporary_state, (group_offset, group_size), &gid_table)?;
-                }
+            0x0B0 if revision.is_some() => {
+                let (group_offset, group_size, _) =
+                    decode_chunk_reference(&node.payload, 0, node.stp_format, node.cb_format);
+                process_group(data, &mut temporary_state, (group_offset, group_size), &gid_table)?;
             }
             _ => {}
         }
