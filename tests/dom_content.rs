@@ -122,6 +122,24 @@ fn simple_table_grid_values() {
 use aspose_note::Page;
 
 #[test]
+fn table_column_widths_are_read_after_the_count_byte() {
+    for (name, expected) in [
+        ("SimpleTable.one", vec![1.0308334, 1.0308334, 1.0308334]),
+        ("TableWithTag.one", vec![1.0308334, 3.9499803, 1.0308334]),
+        ("3ImagesWithDifferentAlignment.one", vec![17.834211]),
+    ] {
+        let doc = Document::open(fixture(name)).unwrap();
+        let tables = doc.get_child_nodes::<Table>();
+        assert!(!tables.is_empty(), "{name}");
+        for table in tables {
+            let widths: Vec<f32> =
+                table.columns().iter().map(|c| c.width.unwrap() as f32).collect();
+            assert_eq!(widths, expected, "{name}");
+        }
+    }
+}
+
+#[test]
 fn table_collections_are_mutable() {
     let table = Table::new()
         .with_tags(vec![NoteTag::create_yellow_star(Some("Важно"))])

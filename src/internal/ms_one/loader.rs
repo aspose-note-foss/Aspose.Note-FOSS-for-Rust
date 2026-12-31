@@ -171,14 +171,19 @@ fn u32_to_float(value: Option<&PropValue>) -> Option<f64> {
     as_int(value).map(|value| f32::from_bits(value as u32) as f64)
 }
 
-fn bytes_to_float_list(value: Option<&PropValue>) -> Vec<f64> {
-    match value {
-        Some(PropValue::Bytes(bytes)) => bytes
-            .chunks_exact(4)
-            .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64)
-            .collect(),
-        _ => Vec::new(),
-    }
+/// Decode `TableColumnWidths` (MS-ONE 2.2.66): a count byte, then one `f32` per column.
+fn decode_table_column_widths(value: Option<&PropValue>) -> Vec<f64> {
+    let Some(PropValue::Bytes(bytes)) = value else {
+        return Vec::new();
+    };
+    let Some((&count, widths)) = bytes.split_first() else {
+        return Vec::new();
+    };
+    widths
+        .chunks_exact(4)
+        .take(count as usize)
+        .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64)
+        .collect()
 }
 
 fn decode_paragraph_alignment(value: Option<&PropValue>) -> Option<HorizontalAlignment> {
@@ -1194,8 +1199,8 @@ impl<'a> Builder<'a> {
 
     fn build_table(&self, node: &LogicalNode, objects: &ObjMap) -> Table {
         let record = objects.get(&node.oid);
-        let column_widths =
-            record.map(|record| bytes_to_float_list(record.properties.get("TableColumnWidths")));
+        let column_widths = record
+            .map(|record| decode_table_column_widths(record.properties.get("TableColumnWidths")));
         let columns: Vec<TableColumn> = column_widths
             .unwrap_or_default()
             .into_iter()
@@ -1526,7 +1531,35 @@ fn tag_from_record(record: Option<&OneStoreObject>) -> Vec<NoteTag> {
 
 #[cfg(test)]
 mod tests {
-    use super::decode_ascii_text_bytes;
+    use super::{decode_ascii_text_bytes, decode_table_column_widths};
+    use crate::internal::onestore::parser::PropValue;
+
+    fn widths(bytes: &[u8]) -> Vec<f64> {
+        decode_table_column_widths(Some(&PropValue::Bytes(bytes.to_vec())))
+    }
+
+    #[test]
+    fn column_widths_follow_the_count_byte() {
+        let mut bytes = vec![2];
+        bytes.extend(1.5f32.to_le_bytes());
+        bytes.extend(4.0f32.to_le_bytes());
+        assert_eq!(widths(&bytes), vec![1.5, 4.0]);
+
+        // Data after the declared columns is not a width.
+        bytes.extend(9.0f32.to_le_bytes());
+        assert_eq!(widths(&bytes), vec![1.5, 4.0]);
+    }
+
+    #[test]
+    fn truncated_column_widths_keep_the_complete_values() {
+        let mut bytes = vec![3];
+        bytes.extend(1.5f32.to_le_bytes());
+        bytes.extend([0, 0]);
+        assert_eq!(widths(&bytes), vec![1.5]);
+        assert!(widths(&[]).is_empty());
+        assert!(widths(&[3]).is_empty());
+        assert!(decode_table_column_widths(None).is_empty());
+    }
 
     #[test]
     fn decodes_cp1252_umlauts() {
